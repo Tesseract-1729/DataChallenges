@@ -1,0 +1,111 @@
+---
+title: "Data Challenge 3b"
+output: html_document
+date: "2026-12-08"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, eval = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r}
+library(tidyverse)
+library(tidygraph)
+library(ggplot2)
+library(ggraph)
+library(igraph)
+library(corrplot)
+```
+
+## Caricamento dei dati
+
+```{r}
+nodi <- read_csv("nodes.csv") |>
+  rename(persona = name) |>
+  rename(name = id)
+nodi
+```
+
+```{r}
+archi <- read_csv("ties.csv")
+archi
+```
+
+```{r}
+g <- graph_from_data_frame(vertices = nodi, d = archi, directed = FALSE)
+plot(g)
+```
+
+## Individuazione delle coppie più simili e dissimili
+
+```{r}
+A = as_adjacency_matrix(g, sparse = FALSE)
+S = cor(t(A))
+#S
+```
+
+```{r}
+coppie <- S |>
+  as_tibble() |>
+  mutate(persona1 = row_number()) |>
+  pivot_longer(
+    cols = -persona1,
+    names_to = "persona2",
+    values_to = "similarity"
+  ) |>
+  mutate(persona2 = as.integer(str_remove(persona2, "^V"))) |>
+  filter(persona1 < persona2) # Ognuno e' simile a se stesso e la relazione e' simmetrica
+coppie
+```
+
+Cerchiamo le coppie più simili:
+
+```{r}
+piu_simili <- coppie |>
+  arrange(-similarity) |>
+  inner_join(nodi, join_by(persona1 == name)) |>
+  select(-persona1) |>
+  rename(persona1 = persona) |>
+  inner_join(nodi, join_by(persona2 == name)) |>
+  select(-persona2) |>
+  rename(persona2 = persona) |>
+  head(9) # Scelto per avere la top 3 tenendo conto dei parimerito
+piu_simili
+```
+
+Cerchiamo le coppie meno simili:
+
+```{r}
+meno_simili <- coppie |>
+  arrange(similarity) |>
+  inner_join(nodi, join_by(persona1 == name)) |>
+  select(-persona1) |>
+  rename(persona1 = persona) |>
+  inner_join(nodi, join_by(persona2 == name)) |>
+  select(-persona2) |>
+  rename(persona2 = persona) |>
+  head(6) # Scelto per avere la top 3 tenendo conto dei parimerito
+meno_simili
+```
+
+## Cluster basati sulla somiglianza tra individui
+
+```{r}
+M <- S
+M[is.na(M)] <- -10
+d <- as.dist(1 - M)
+cc <- hclust(d, method = "average")
+```
+
+```{r}
+clusters <- cutree(cc, k = 12)
+
+lista_colori <- c("blue", "red", "green", "black", "grey", "lightblue", "yellow",
+                  "pink", "brown", "purple", "violet", "orange", "lightgrey")
+colori <- lista_colori[clusters]
+
+plot(g, vertex.color = colori, layout = layout_with_fr(g))
+```
+
+La colorazione rende ben visibili anche i "lupi solitari".
+
