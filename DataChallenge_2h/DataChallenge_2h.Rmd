@@ -1,0 +1,173 @@
+---
+title: "Data Challenge 2h"
+output: html_document
+date: "2026-12-08"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, eval = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r}
+library(tidyverse)
+library(tidygraph)
+library(ggplot2)
+library(ggraph)
+library(igraph)
+library(corrplot)
+```
+
+## Caricamento dei dati
+
+```{r}
+# discipline names
+disc = scan("disciplines.txt", what = character(0), sep="\n")
+
+# number of disciplines
+ndisc = length(disc)
+
+# size of disciplines (number of papers)
+size_disc = scan("size.txt", what = numeric(0), sep="\n")
+
+# flow matrix: entry in position (i,j) are citations from i to j
+F = matrix(scan("flows.txt", what = numeric(0), sep=","), nrow = ndisc, ncol = ndisc)
+```
+
+```{r}
+nodi <- data.frame(
+  disciplina = disc,
+  size = size_disc
+) |> as_tibble()
+nodi <- nodi |>
+  mutate(name = row_number()) |>
+  select(name, disciplina, size)
+nodi
+```
+
+```{r}
+archi <- F |>
+  as_tibble() |>
+  mutate(from = row_number()) |>
+  pivot_longer(
+    cols = -from,
+    names_to = "to",
+    values_to = "weight"
+  ) |>
+  mutate(to = as.integer(str_remove(to, "^V")))
+archi
+```
+
+```{r}
+g <- graph_from_data_frame(d = archi, vertices = nodi, directed = TRUE)
+```
+
+## Quali sono le discipline che si autocitano di più?
+
+```{r}
+selfloops <- archi |>
+  filter(from == to) |>
+  arrange(-weight) |>
+  inner_join(nodi, join_by(from == name)) |>
+  select(disciplina, weight) |>
+  head(3)
+selfloops
+```
+
+Abbiamo scoperto che le tre discipline che si autocitano di più sono la medicina clinica, scienza dei materiali, chimica.
+
+## Quale disciplina è più citata
+
+```{r}
+mostcited <- archi |>
+  filter(from != to) |>
+  group_by(to) |>
+  summarize(citazioni = sum(weight)) |>
+  arrange(-citazioni) |>
+  inner_join(nodi, join_by(to == name)) |>
+  select(disciplina, citazioni) |>
+  head(3)
+mostcited
+```
+
+Abbiamo scoperto che le tre discipline che ricevono più citazioni da altre discipline sono scienze della vita, medicina clinica, scienze biomediche.
+
+## Normalizzazione (tramite X-Test)
+
+```{r}
+n <- sum(archi$weight)
+n
+```
+
+```{r}
+archi <- archi |>
+  left_join(
+    archi |> 
+      summarise(outgoing = sum(weight), .by = from),
+    by = "from"
+  ) |>
+  left_join(
+    archi |>
+      summarise(incoming = sum(weight), .by = to),
+    by = "to"
+  ) |>
+  mutate(expected = outgoing * incoming / n) |>
+  select(from, to, weight, expected)
+archi
+```
+
+```{r}
+archi <- archi |>
+  mutate(xtest = (weight - expected) / sqrt(expected))
+archi
+```
+
+## Visualizzazione della rete normalizzata
+
+```{r}
+grafo <- graph_from_data_frame(d = archi, vertices = nodi, directed = TRUE)
+```
+
+```{r}
+ggraph(grafo, layout = "circle") +
+  geom_edge_link(aes(edge_width = weight, alpha = weight), edge_colour = "grey") +
+  scale_edge_width(range = c(0.2, 5)) +
+  geom_node_point(aes(size = size), colour = "blue") +
+  scale_size(range = c(2, 10)) +
+  geom_node_text(aes(label = name), repel = TRUE)
+```
+
+## Discipline più interdisciplinari
+
+```{r}
+rao = function(p, D) {
+  x = diag(p) %*% D %*% diag(p)
+  return(sum(c(x)))
+}
+```
+
+```{r}
+# Normalizzo ogni riga di F
+P <- F / rowSums(F)
+
+# Creo la matrice di dissimilarità D
+D <- matrix(1, nrow = 30, ncol = 30)
+diag(D) <- 0
+
+# Calcolo la Rao entropy per ogni riga
+rao_entropy <- apply(P, 1, rao, D = D)
+rao_entropy
+```
+
+```{r}
+variegati <- data.frame(rao = rao_entropy)
+variegati <- variegati |>
+  as_tibble() |>
+  mutate(disc = row_number()) |>
+  inner_join(nodi, join_by(disc == name)) |>
+  select(disciplina, rao) |>
+  arrange(-rao) |>
+  head(5)
+variegati
+```
+
+Pare quindi che la disciplina più eterogenea sia ingegneria industriale.
