@@ -1,0 +1,142 @@
+---
+title: "Data Challenge 4c"
+output: html_document
+date: "2026-12-09"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, eval = TRUE, message = FALSE, warning = FALSE)
+```
+
+```{r}
+library(tidyverse)
+library(tidygraph)
+library(ggplot2)
+library(ggraph)
+library(igraph)
+library(corrplot)
+```
+
+## Caricamento dei dati
+
+```{r}
+nodi <- read_csv("nodes.csv") |>
+  rename(persona = name) |>
+  rename(name = id)
+nodi
+```
+
+```{r}
+archi <- read_csv("ties.csv")
+archi
+```
+
+```{r}
+g <- graph_from_data_frame(vertices = nodi, d = archi, directed = FALSE)
+plot(g)
+```
+
+## Individuazione dei gruppi coesi
+
+```{r}
+b = cohesive_blocks(g)
+```
+
+```{r}
+print(b)
+```
+
+Mostriamo la struttura della gerarchia:
+
+```{r}
+plot_hierarchy(b)
+```
+
+```{r}
+# Coloro inizialmente tutti i nodi di bianco
+V(g)$color <- "white"
+
+# Cambio il colore dei vari blocchi (grossomodo cercano di rispecchiare la gerarchia)
+V(g)[ b$blocks[[ 1]] ]$color <- "lightgrey"
+V(g)[ b$blocks[[ 2]] ]$color <- "darkgrey"
+V(g)[ b$blocks[[ 3]] ]$color <- "pink"
+V(g)[ b$blocks[[ 4]] ]$color <- "lightblue"
+V(g)[ b$blocks[[ 5]] ]$color <- "lightgreen"
+V(g)[ b$blocks[[ 6]] ]$color <- "orange"
+V(g)[ b$blocks[[ 7]] ]$color <- "yellow"
+V(g)[ b$blocks[[ 8]] ]$color <- "red"
+V(g)[ b$blocks[[ 9]] ]$color <- "brown"
+V(g)[ b$blocks[[10]] ]$color <- "purple"
+V(g)[ b$blocks[[11]] ]$color <- "violet"
+V(g)[ b$blocks[[12]] ]$color <- "magenta"
+V(g)[ b$blocks[[13]] ]$color <- "blue"
+V(g)[ b$blocks[[14]] ]$color <- "darkblue"
+V(g)[ b$blocks[[15]] ]$color <- "black"
+
+# Disegno il grafo
+plot(g, layout = layout_with_fr(g))
+```
+
+## Test della resilienza
+
+```{r}
+# percolation removes nodes from a graph and computes 
+# the size of the giant connected component
+# INPUT
+# g: graph to percolate
+# size: number of nodes to remove 
+# d: removal vector
+# OUTPUT
+# giant: a vector with sizes of giant components when nodes are removed
+percolate = function(g, size, d) {
+  
+  giant = vector()
+  
+  # initial size of giant component
+  c = components(g)
+  giant[1] = max(c$csize)
+  
+  # find vital nodes
+  names(d) = 1:length(d)
+  d = sort(d, decreasing=TRUE)
+  vital = as.integer(names(d[1:size]))
+  
+  # compoute size of giant component after incremental removal 
+  for (i in 1:size) {
+    c = components(delete_vertices(g, vital[1:i]))
+    giant[i+1] = max(c$csize)
+  }
+  
+  return(giant)
+  
+}
+```
+
+```{r}
+# resilience
+size = vcount(g)/2
+# random
+rand = percolate(g, size, d = sample(V(g), size))    
+# degree
+deg = percolate(g, size, d = degree(g))    
+# pagerank
+pr = percolate(g, size, d=page_rank(g)$vector)    
+# betweenness
+bet = percolate(g, size, d = betweenness(g))    
+# closeness
+clo = percolate(g, size, d = closeness(g))    
+
+
+plot(0:size, deg, type = "l", col=1, 
+     xlab="Number of removed nodes", 
+     ylab="Size of giant component")
+lines(0:size, pr, col=2)
+lines(0:size, bet, col=3)
+lines(0:size, clo, col=4)
+lines(0:size, rand, col=5)
+lines(0:size, rep(vcount(g)/2, size+1), lty=2)
+legend(x = "bottomleft", 
+       legend = c("deg", "pr", "btw", "clo", "rand"), lty = 1, col = 1:5)
+```
+
+Il metodo di percolation migliore sembra essere page rank (rosa) perché è il più rapido a far decrescere all'inizio le dimensioni delle componenti giganti.
